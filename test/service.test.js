@@ -38,7 +38,7 @@ test('end to end: baseline, page edit, suspect comments, confirm clears', async 
   const res = await svc.sweepAll(f.deps, '100');
   assert.deepEqual(res, [{ project: 'PUMP', changed: 2, suspects: 3 }]);
   assert.deepEqual(f.comments.map((c) => c.key).sort(), ['PUMP-11', 'PUMP-12', 'PUMP-14']);
-  assert.match(f.comments.find((c) => c.key === 'PUMP-12').text, /SRS-1 \(verifies\) changed in "Pump SRS" v2: parameter: 200ms → 100ms/);
+  assert.match(f.comments.find((c) => c.key === 'PUMP-12').text, /SRS-1 \(verifies\) changed in "Pump SRS" v2: parameter: 200 ms → 100 ms/);
 
   st = await svc.status(f.deps, 'PUMP');
   assert.equal(st.stats.suspectLinks, 3);

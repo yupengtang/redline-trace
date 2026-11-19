@@ -19,7 +19,7 @@ test('classifies editorial vs substantive changes', () => {
   assert.equal(classifyChange('The pump shall beep.', 'the pump shall beep').substantive, false);
   const p = classifyChange('stop within 200 ms', 'stop within 100 ms');
   assert.equal(p.substantive, true);
-  assert.match(p.reasons[0], /parameter: 200ms → 100ms/);
+  assert.match(p.reasons[0], /parameter: 200 ms → 100 ms/);
   const o = classifyChange('The display should show volume.', 'The display shall show volume.');
   assert.match(o.reasons[0], /obligation: "should" → "shall"/);
 });

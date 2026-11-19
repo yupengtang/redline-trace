@@ -83,7 +83,12 @@ const deps = {
       await json(await api.asApp().requestJira(route`/rest/api/3/issue/${key}/properties/${PROPERTY}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirmed }) }), `set property on ${key}`);
     },
     async comment(key, text) {
-      const content = text.split('\n').map((line) => ({ type: 'paragraph', content: line ? [{ type: 'text', text: line }] : [] }));
+      // [~accountid:X] becomes an ADF mention node so the person shows as @name.
+      const inline = (line) => line.split(/(\[~accountid:[^\]]+\])/).filter(Boolean).map((part) => {
+        const m = /^\[~accountid:([^\]]+)\]$/.exec(part);
+        return m ? { type: 'mention', attrs: { id: m[1] } } : { type: 'text', text: part };
+      });
+      const content = text.split('\n').map((line) => ({ type: 'paragraph', content: line ? inline(line) : [] }));
       await json(await api.asApp().requestJira(route`/rest/api/3/issue/${key}/comment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body: { type: 'doc', version: 1, content } }) }), `comment on ${key}`);
     },
   },

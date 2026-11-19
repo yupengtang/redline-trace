@@ -71,7 +71,7 @@ const UNIT = '(%|°[CF]?|[a-zµ]{1,4}(?:\\/[a-z]{1,4})?)';
 // belong to identifiers such as HAZ-1.
 function numbersWithUnits(s) {
   const clean = s.replace(/\b[A-Z][A-Z0-9]{1,7}(?:-[A-Z][A-Z0-9]{0,7})?-\d{1,5}\b/g, ' ');
-  return [...clean.matchAll(new RegExp(`(?<![\\w.])(\\d+(?:\\.\\d+)?)\\s*${UNIT}?(?![\\w])`, 'gi'))].map((m) => `${m[1]}${(m[2] || '').toLowerCase()}`);
+  return [...clean.matchAll(new RegExp(`(?<![\\w.])(\\d+(?:\\.\\d+)?)\\s*${UNIT}?(?![\\w])`, 'gi'))].map((m) => (m[2] ? `${m[1]} ${m[2]}` : m[1]));
 }
 
 // Multiset difference: values in a that are not matched in b.
