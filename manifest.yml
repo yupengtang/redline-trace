@@ -1,0 +1,169 @@
+modules:
+  jira:projectPage:
+    - key: redline-project-page
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: Redline Trace
+  confluence:contentBylineItem:
+    - key: redline-byline
+      resource: byline
+      resolver:
+        function: resolver
+      render: native
+      title: Trace status
+  trigger:
+    - key: redline-page-updated
+      function: onPageUpdated
+      events:
+        - avi:confluence:updated:page
+  rovo:agent:
+    - key: redline-agent
+      name: Redline
+      description: Design-control assistant for regulated software teams. Tracks requirement changes in Confluence, flags the Jira work and tests they invalidate, and drafts change-impact and trace-matrix evidence for audits.
+      prompt: resource:agent-prompt;prompt.txt
+      conversationStarters:
+        - What changed in our requirements since the last release, and what must be re-verified?
+        - Which links are suspect right now?
+        - If SRS-1 changes, what is the impact?
+        - Give me the trace matrix and the coverage gaps.
+      actions:
+        - get-trace-status
+        - list-suspect-links
+        - analyze-impact
+        - explain-requirement-change
+        - export-trace-matrix
+        - confirm-trace-link
+  rovo:mcp:
+    - key: redline-mcp
+      name: Redline Trace
+      tools:
+        - get-trace-status
+        - list-suspect-links
+        - analyze-impact
+        - explain-requirement-change
+        - export-trace-matrix
+  action:
+    - key: get-trace-status
+      name: Get trace status
+      function: actGetTraceStatus
+      actionVerb: GET
+      description: |
+        Coverage summary for a Jira project: requirements, hazards, covered, gaps, suspect links and dangling references, plus the list of gaps.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project key, for example PUMP. Defaults to the project in context.
+    - key: list-suspect-links
+      name: List suspect links
+      function: actListSuspects
+      actionVerb: GET
+      description: |
+        Trace links whose requirement changed substantively after the link was last verified, with the exact change (before, after, reason) that made each one suspect.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project key. Defaults to the project in context.
+    - key: analyze-impact
+      name: Analyze change impact
+      function: actImpact
+      actionVerb: GET
+      description: |
+        Everything that must be reviewed if a requirement or hazard changes: derived risk controls and requirements (transitively), and the Jira items implementing or verifying them.
+      inputs:
+        requirementId:
+          title: Requirement ID
+          type: string
+          required: true
+          description: Requirement or hazard identifier, for example SRS-1 or HAZ-2.
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project key. Defaults to the project in context.
+    - key: explain-requirement-change
+      name: Explain requirement change
+      function: actExplainChange
+      actionVerb: GET
+      description: |
+        The last substantive change to a requirement: before and after text, word diff, classification (parameter, obligation, wording), page version and author.
+      inputs:
+        requirementId:
+          title: Requirement ID
+          type: string
+          required: true
+          description: Requirement identifier, for example SRS-1.
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project key. Defaults to the project in context.
+    - key: export-trace-matrix
+      name: Export trace matrix
+      function: actMatrix
+      actionVerb: GET
+      description: |
+        The full requirements traceability matrix as CSV (requirement, risk controls, implementing items, verification items, suspect links, status).
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project key. Defaults to the project in context.
+    - key: confirm-trace-link
+      name: Confirm trace link
+      function: actConfirm
+      actionVerb: UPDATE
+      description: |
+        Record that a Jira item has been re-reviewed or re-verified against the current revision of a requirement, clearing the suspect flag and leaving an audit comment on the issue.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: Jira issue key, for example PUMP-12.
+        requirementId:
+          title: Requirement ID
+          type: string
+          required: true
+          description: Requirement identifier, for example SRS-1.
+  function:
+    - key: resolver
+      handler: index.resolver
+    - key: onPageUpdated
+      handler: index.onPageUpdated
+    - key: actGetTraceStatus
+      handler: index.actGetTraceStatus
+    - key: actListSuspects
+      handler: index.actListSuspects
+    - key: actImpact
+      handler: index.actImpact
+    - key: actExplainChange
+      handler: index.actExplainChange
+    - key: actMatrix
+      handler: index.actMatrix
+    - key: actConfirm
+      handler: index.actConfirm
+resources:
+  - key: main
+    path: src/frontend/project.jsx
+  - key: byline
+    path: src/frontend/byline.jsx
+  - key: agent-prompt
+    path: prompts
+app:
+  runtime:
+    name: nodejs22.x
+  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:page:confluence
+    - read:confluence-content.summary
+    - storage:app

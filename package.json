@@ -1,0 +1,19 @@
+{
+  "name": "redline-trace",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Suspect-link traceability for regulated software teams on Jira and Confluence (Forge app).",
+  "license": "Apache-2.0",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@forge/api": "^8.5.0",
+    "@forge/bridge": "^7.3.0",
+    "@forge/kvs": "^2.1.2",
+    "@forge/react": "^12.5.0",
+    "@forge/resolver": "^2.0.2",
+    "react": "^18.3.1"
+  }
+}
