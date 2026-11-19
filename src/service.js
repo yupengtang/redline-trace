@@ -7,6 +7,7 @@
 
 import { toPlainText, extractRequirements, diffRequirements } from './engine/requirements.js';
 import { parseTraces, buildGraph, suspectLinks, impactOf, coverage, applyDiff, matrixCsv } from './engine/trace.js';
+import { SAMPLE_PAGE_TITLE, SAMPLE_PAGE_BODY, SAMPLE_ISSUES } from './sample.js';
 
 const k = {
   config: (p) => `config:${p}`,
@@ -135,35 +136,59 @@ export async function confirm(deps, projectKey, issueKey, requirementId, account
   return { ok: true, issueKey, requirementId: id, revision: req.rev ?? 1 };
 }
 
-// Page-update trigger: sync every project that watches this page, then tell
-// the owners of newly suspect items what changed.
-export async function onPageUpdated(deps, pageId) {
+// Create the sample requirements page and Jira items, point the project at
+// the page and take the baseline. Returns what was created.
+export async function loadSample(deps, projectKey, spaceKey) {
+  const page = await deps.confluence.createPage(spaceKey, SAMPLE_PAGE_TITLE, SAMPLE_PAGE_BODY);
+  const keys = [];
+  for (const issue of SAMPLE_ISSUES) {
+    const key = await deps.jira.createIssue(projectKey, issue);
+    if (issue.done) await deps.jira.markDone(key);
+    keys.push(key);
+  }
+  const cfg = await getConfig(deps, projectKey);
+  await saveConfig(deps, projectKey, { ...cfg, pageIds: [...cfg.pageIds, page.id] });
+  await syncRequirements(deps, projectKey);
+  await status(deps, projectKey);
+  return { pageId: page.id, pageUrl: page.url, issues: keys };
+}
+
+// One sweep of a project: re-read its requirement pages, fold in changes,
+// and tell the owners of newly suspect items what changed. Runs when the
+// project page opens, on a schedule, and from the Rovo actions.
+export async function sweep(deps, p) {
+  const cfg = await getConfig(deps, p);
+  const events = await syncRequirements(deps, p);
+  const changed = new Map(events.filter((e) => e.type === 'changed').map((e) => [e.id, e]));
+  if (!changed.size) return { project: p, changed: 0 };
+  const { graph, issues } = await loadGraph(deps, p);
+  await persistBaselines(deps, issues);
+  const suspects = suspectLinks(graph).filter((s) => changed.has(s.to));
+  if (cfg.notify) {
+    const byIssue = new Map();
+    for (const s of suspects) {
+      if (!byIssue.has(s.from)) byIssue.set(s.from, []);
+      byIssue.get(s.from).push(s);
+    }
+    for (const [key, list] of byIssue) {
+      const lines = list.map((s) => {
+        const e = changed.get(s.to);
+        return `* ${s.to} (${s.rel}) changed in "${e.pageTitle}" v${e.pageVersion}: ${e.reasons.join('; ')}.\n  Before: "${e.before}"\n  After: "${e.after}"`;
+      });
+      await deps.jira.comment(key, `Redline Trace: this item's trace link is now SUSPECT.\n${lines.join('\n')}\nRe-review or re-verify, then confirm the link in the Redline Trace project page or ask the Redline agent.`);
+    }
+  }
+  return { project: p, changed: changed.size, suspects: suspects.length };
+}
+
+// Sweep every configured project (scheduled trigger), or only those that
+// watch `pageId` when given.
+export async function sweepAll(deps, pageId) {
   const projects = (await deps.store.get(k.projects)) || [];
   const results = [];
   for (const p of projects) {
-    const cfg = await getConfig(deps, p);
-    if (!cfg.pageIds.includes(String(pageId))) continue;
-    const events = await syncRequirements(deps, p);
-    const changed = new Map(events.filter((e) => e.type === 'changed').map((e) => [e.id, e]));
-    if (!changed.size) { results.push({ project: p, changed: 0 }); continue; }
-    const { graph, issues } = await loadGraph(deps, p);
-    await persistBaselines(deps, issues);
-    const suspects = suspectLinks(graph).filter((s) => changed.has(s.to));
-    if (cfg.notify) {
-      const byIssue = new Map();
-      for (const s of suspects) {
-        if (!byIssue.has(s.from)) byIssue.set(s.from, []);
-        byIssue.get(s.from).push(s);
-      }
-      for (const [key, list] of byIssue) {
-        const lines = list.map((s) => {
-          const e = changed.get(s.to);
-          return `* ${s.to} (${s.rel}) changed in "${e.pageTitle}" v${e.pageVersion}: ${e.reasons.join('; ')}.\n  Before: "${e.before}"\n  After: "${e.after}"`;
-        });
-        await deps.jira.comment(key, `Redline Trace: this item's trace link is now SUSPECT.\n${lines.join('\n')}\nRe-review or re-verify, then confirm the link in the Redline Trace project page or ask the Redline agent.`);
-      }
-    }
-    results.push({ project: p, changed: changed.size, suspects: suspects.length });
+    if (pageId !== undefined && !(await getConfig(deps, p)).pageIds.includes(String(pageId))) continue;
+    results.push(await sweep(deps, p));
   }
   return results;
 }

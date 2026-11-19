@@ -1,15 +1,22 @@
 // Forge entry points: thin adapters from Forge APIs to src/service.js.
 
-import api, { route } from '@forge/api';
+import * as forgeApi from '@forge/api';
 import { kvs } from '@forge/kvs';
-import Resolver from '@forge/resolver';
+import * as resolverNs from '@forge/resolver';
+
+// The package is ESM ("type": "module") while @forge/api and @forge/resolver
+// are CommonJS; unwrap their default exports either way.
+const api = forgeApi.default?.asApp ? forgeApi.default : forgeApi;
+const { route } = forgeApi;
+const Resolver = [resolverNs.default?.default, resolverNs.default, resolverNs].find((x) => typeof x === 'function');
 import * as svc from './service.js';
 
 const PROPERTY = 'redline-trace';
 
 async function json(res, what) {
   if (!res.ok) throw new Error(`${what} failed: ${res.status} ${await res.text()}`);
-  return res.status === 204 ? null : res.json();
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
 }
 
 // ADF -> plain text, enough for trace parsing.
@@ -31,8 +38,25 @@ const deps = {
       const p = await json(await api.asApp().requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=storage`), `read page ${pageId}`);
       return { id: p.id, title: p.title, version: p.version?.number ?? 1, by: p.version?.authorId ?? null, body: p.body?.storage?.value ?? '' };
     },
+    async createPage(spaceKey, title, body) {
+      const spaces = await json(await api.asApp().requestConfluence(route`/wiki/api/v2/spaces?keys=${spaceKey}`), `find space ${spaceKey}`);
+      const space = spaces.results?.[0];
+      if (!space) throw new Error(`Confluence space ${spaceKey} not found`);
+      const p = await json(await api.asApp().requestConfluence(route`/wiki/api/v2/pages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spaceId: space.id, status: 'current', title, body: { representation: 'storage', value: body } }) }), 'create page');
+      return { id: String(p.id), url: p._links?.base && p._links?.webui ? `${p._links.base}${p._links.webui}` : null };
+    },
   },
   jira: {
+    async createIssue(projectKey, issue) {
+      const description = { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: issue.description }] }] };
+      const res = await json(await api.asApp().requestJira(route`/rest/api/3/issue`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { project: { key: projectKey }, issuetype: { name: 'Task' }, summary: issue.summary, description, labels: issue.labels || [] } }) }), 'create issue');
+      return res.key;
+    },
+    async markDone(key) {
+      const t = await json(await api.asApp().requestJira(route`/rest/api/3/issue/${key}/transitions`), `transitions of ${key}`);
+      const done = (t.transitions || []).find((x) => x.to?.statusCategory?.key === 'done');
+      if (done) await json(await api.asApp().requestJira(route`/rest/api/3/issue/${key}/transitions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ transition: { id: done.id } }) }), `transition ${key}`);
+    },
     async searchIssues(jql) {
       const out = [];
       let nextPageToken;
@@ -71,31 +95,21 @@ const projectOf = (req) => req.context?.extension?.project?.key || req.payload?.
 
 r.define('status', async (req) => {
   const p = projectOf(req);
-  await svc.syncRequirements(deps, p);
+  await svc.sweep(deps, p);
   return svc.status(deps, p);
 });
 r.define('saveConfig', async (req) => svc.saveConfig(deps, projectOf(req), req.payload.config));
 r.define('impact', async (req) => svc.impact(deps, projectOf(req), req.payload.requirementId));
 r.define('confirm', async (req) => svc.confirm(deps, projectOf(req), req.payload.issueKey, req.payload.requirementId, req.context?.accountId));
-r.define('matrix', async (req) => svc.matrix(deps, projectOf(req)));
-r.define('pageStatus', async (req) => {
-  const pageId = String(req.context?.extension?.content?.id || '');
-  const projects = (await kvs.get('projects')) || [];
-  const watching = [];
-  for (const p of projects) {
-    const cfg = await svc.getConfig(deps, p);
-    if (cfg.pageIds.includes(pageId)) watching.push(p);
-  }
-  return { pageId, watching };
-});
-
+r.define('loadSample', async (req) => svc.loadSample(deps, projectOf(req), String(req.payload.spaceKey || '').trim()));
+r.define('matrix',async (req) => svc.matrix(deps, projectOf(req)));
 export const resolver = r.getDefinitions();
 
-// ---- Trigger ----
-export async function onPageUpdated(event) {
-  const pageId = event?.content?.id;
-  if (!pageId) return;
-  return svc.onPageUpdated(deps, String(pageId));
+// ---- Scheduled sweep ----
+export async function onSchedule() {
+  const results = await svc.sweepAll(deps);
+  console.log('sweep', JSON.stringify(results));
+  return results;
 }
 
 // ---- Rovo actions / MCP tools ----
@@ -107,7 +121,7 @@ const projectFromAction = (payload) =>
 async function withProject(payload, fn) {
   const p = projectFromAction(payload);
   if (!p) return { error: 'Which Jira project? Pass projectKey, for example PUMP.' };
-  await svc.syncRequirements(deps, p);
+  await svc.sweep(deps, p);
   return fn(p);
 }
 

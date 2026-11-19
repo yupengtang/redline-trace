@@ -35,7 +35,7 @@ test('end to end: baseline, page edit, suspect comments, confirm clears', async 
   // Someone edits the SRS page: 200 ms -> 100 ms, should -> shall, editorial on SRS-2.
   f.page.version = 2;
   f.page.body = SRS_V2;
-  const res = await svc.onPageUpdated(f.deps, '100');
+  const res = await svc.sweepAll(f.deps, '100');
   assert.deepEqual(res, [{ project: 'PUMP', changed: 2, suspects: 3 }]);
   assert.deepEqual(f.comments.map((c) => c.key).sort(), ['PUMP-11', 'PUMP-12', 'PUMP-14']);
   assert.match(f.comments.find((c) => c.key === 'PUMP-12').text, /SRS-1 \(verifies\) changed in "Pump SRS" v2: parameter: 200ms → 100ms/);
@@ -60,7 +60,7 @@ test('end to end: baseline, page edit, suspect comments, confirm clears', async 
 
   // Re-running the trigger for the same version is a no-op.
   f.comments.length = 0;
-  assert.deepEqual(await svc.onPageUpdated(f.deps, '100'), [{ project: 'PUMP', changed: 0 }]);
+  assert.deepEqual(await svc.sweepAll(f.deps, '100'), [{ project: 'PUMP', changed: 0 }]);
   assert.equal(f.comments.length, 0);
   assert.match(await svc.matrix(f.deps, 'PUMP'), /"SRS-1","software","2"/);
 });

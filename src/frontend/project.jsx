@@ -111,6 +111,36 @@ function Settings({ config, onSaved }) {
   );
 }
 
+function SampleLoader({ onLoaded }) {
+  const [space, setSpace] = useState('');
+  const [state, setState] = useState(null);
+  const run = async () => {
+    setState({ busy: true });
+    try {
+      const res = await invoke('loadSample', { spaceKey: space });
+      setState({ done: res });
+      onLoaded();
+    } catch (e) {
+      setState({ error: String(e.message || e) });
+    }
+  };
+  return (
+    <Box xcss={card}>
+      <Stack space="space.100">
+        <Strong>Try it with sample data</Strong>
+        <Text>Creates an infusion-pump requirements page (hazards, risk controls, software requirements) in a Confluence space, plus implementation and test items in this project. Then edit a requirement on that page and watch the links turn suspect.</Text>
+        <Inline space="space.100" alignBlock="end">
+          <Box><Label labelFor="space">Confluence space key</Label><Textfield id="space" value={space} onChange={(e) => setSpace(e.target.value)} placeholder="DHF" /></Box>
+          <Button appearance="primary" isDisabled={!space || state?.busy} onClick={run}>Load sample data</Button>
+        </Inline>
+        {state?.busy && <Spinner label="Creating sample data" />}
+        {state?.done && <SectionMessage appearance="success"><Text>Created page {state.done.pageId} and {state.done.issues.length} issues.</Text></SectionMessage>}
+        {state?.error && <SectionMessage appearance="error"><Text>{state.error}</Text></SectionMessage>}
+      </Stack>
+    </Box>
+  );
+}
+
 function App() {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -139,7 +169,8 @@ function App() {
         <Stat label="Gaps" value={s.gaps} tone={s.gaps ? 'moved' : 'success'} />
         <Stat label="Dangling refs" value={s.dangling} />
       </Inline>
-      {unconfigured && <SectionMessage appearance="information"><Text>Add the Confluence page IDs of your requirements and risk documents in Settings.</Text></SectionMessage>}
+      {unconfigured && <SectionMessage appearance="information"><Text>Add the Confluence page IDs of your requirements and risk documents in Settings, or load the sample below.</Text></SectionMessage>}
+      {unconfigured && <SampleLoader onLoaded={load} />}
       <Tabs id="redline-tabs">
         <TabList>
           <Tab>Suspect links</Tab>
@@ -160,7 +191,7 @@ function App() {
             </Stack>
           </Box>
         </TabPanel>
-        <TabPanel><Box padding="space.200"><Settings config={data.config} onSaved={load} /></Box></TabPanel>
+        <TabPanel><Box padding="space.200"><Stack space="space.300"><Settings config={data.config} onSaved={load} /><SampleLoader onLoaded={load} /></Stack></Box></TabPanel>
       </Tabs>
     </Stack>
   );

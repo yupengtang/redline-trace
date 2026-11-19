@@ -6,25 +6,20 @@ modules:
         function: resolver
       render: native
       title: Redline Trace
-  confluence:contentBylineItem:
-    - key: redline-byline
-      resource: byline
-      resolver:
-        function: resolver
-      render: native
-      title: Trace status
-  trigger:
-    - key: redline-page-updated
-      function: onPageUpdated
-      events:
-        - avi:confluence:updated:page
+  scheduledTrigger:
+    - key: redline-sweep
+      function: onSchedule
+      interval: fiveMinute
   rovo:agent:
     - key: redline-agent
       name: Redline
-      description: Design-control assistant for regulated software teams. Tracks requirement changes in Confluence, flags the Jira work and tests they invalidate, and drafts change-impact and trace-matrix evidence for audits.
+      description: Design-control assistant for regulated software teams. Tracks
+        requirement changes in Confluence, flags the Jira work and tests they
+        invalidate, and drafts change-impact and trace-matrix evidence for
+        audits.
       prompt: resource:agent-prompt;prompt.txt
       conversationStarters:
-        - What changed in our requirements since the last release, and what must be re-verified?
+        - What changed in our requirements, and what must be re-verified?
         - Which links are suspect right now?
         - If SRS-1 changes, what is the impact?
         - Give me the trace matrix and the coverage gaps.
@@ -56,7 +51,8 @@ modules:
           title: Project key
           type: string
           required: false
-          description: Jira project key, for example PUMP. Defaults to the project in context.
+          description: Jira project key, for example PUMP. Defaults to the project in
+            context.
     - key: list-suspect-links
       name: List suspect links
       function: actListSuspects
@@ -135,8 +131,8 @@ modules:
   function:
     - key: resolver
       handler: index.resolver
-    - key: onPageUpdated
-      handler: index.onPageUpdated
+    - key: onSchedule
+      handler: index.onSchedule
     - key: actGetTraceStatus
       handler: index.actGetTraceStatus
     - key: actListSuspects
@@ -152,18 +148,17 @@ modules:
 resources:
   - key: main
     path: src/frontend/project.jsx
-  - key: byline
-    path: src/frontend/byline.jsx
   - key: agent-prompt
     path: prompts
 app:
   runtime:
     name: nodejs22.x
-  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  id: ari:cloud:ecosystem::app/c7fc6c40-b28b-4f10-9721-6b45dae830d1
 permissions:
   scopes:
     - read:jira-work
     - write:jira-work
     - read:page:confluence
-    - read:confluence-content.summary
+    - write:page:confluence
+    - read:space:confluence
     - storage:app
