@@ -36,7 +36,7 @@ const deps = {
   confluence: {
     async getPage(pageId) {
       const p = await json(await api.asApp().requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=storage`), `read page ${pageId}`);
-      return { id: p.id, title: p.title, version: p.version?.number ?? 1, by: p.version?.authorId ?? null, body: p.body?.storage?.value ?? '' };
+      return { id: p.id, title: p.title, version: p.version?.number ?? 1, body: p.body?.storage?.value ?? '' };
     },
     async createPage(spaceKey, title, body) {
       const spaces = await json(await api.asApp().requestConfluence(route`/wiki/api/v2/spaces?keys=${spaceKey}`), `find space ${spaceKey}`);

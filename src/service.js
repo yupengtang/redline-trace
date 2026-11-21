@@ -1,6 +1,6 @@
 // Product logic on top of the engine. All I/O goes through `deps`, so the
 // same code runs against Forge APIs in production and fakes in tests:
-//   deps.confluence.getPage(pageId) -> {id, title, version, by, body}
+//   deps.confluence.getPage(pageId) -> {id, title, version, body} (no author IDs: the app stores no personal data)
 //   deps.jira.searchIssues(jql)     -> [{key, summary, type, labels, description, done, confirmed}]
 //   deps.jira.setConfirmed(key, map) / deps.jira.comment(key, text)
 //   deps.store.get(key) / deps.store.set(key, value)
