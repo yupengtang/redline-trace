@@ -2,7 +2,7 @@
 
 Suspect-link traceability for regulated software teams, built on Atlassian Forge for Jira and Confluence, with a Rovo agent and an MCP server.
 
-Medical-device software teams (IEC 62304, ISO 14971) keep requirements, hazards and risk controls in Confluence and the work that implements and verifies them in Jira. When a requirement changes, every test that verified the old text is no longer evidence. Most teams find that out at audit time. Redline Trace finds out the moment the page is saved.
+Medical-device software teams (IEC 62304, ISO 14971) keep requirements, hazards and risk controls in Confluence and the work that implements and verifies them in Jira. When a requirement changes, every test that verified the old text is no longer evidence. Most teams find that out at audit time. Redline Trace flags it within minutes of the save.
 
 ## What it does
 
