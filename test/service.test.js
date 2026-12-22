@@ -245,6 +245,7 @@ test('sample data can be loaded again after a failure', async () => {
     return { id: String(titles.size), url: null };
   };
   let n = 0;
+  f.deps.jira.issueTypes = async () => [{ id: '1', name: 'Task' }];
   f.deps.jira.createIssue = async () => { if (broken) throw new Error('issue type'); return `P-${++n}`; };
   f.deps.jira.markDone = async () => {};
   await assert.rejects(svc.loadSample(f.deps, 'P', 'DHF'), /issue type/);
@@ -252,6 +253,31 @@ test('sample data can be loaded again after a failure', async () => {
   const res = await svc.loadSample(f.deps, 'P', 'DHF');
   assert.deepEqual([res.pageId, res.issues.length], ['2', 11]);
   assert.equal((await f.look()).stats.requirements, 8);
+});
+
+test('the sample uses an issue type the project has', async () => {
+  const f = multi({}, []);
+  const used = new Set();
+  let pages = 0;
+  f.deps.confluence.createPage = async (_, title, body) => {
+    f.deps.confluence.getPage = async (id) => ({ id, title, version: 1, body });
+    return { id: String(++pages), url: null };
+  };
+  let n = 0;
+  f.deps.jira.createIssue = async (_, __, typeId) => { used.add(typeId); return `P-${++n}`; };
+  f.deps.jira.markDone = async () => {};
+  // A project created in Chinese: epic, subtask, task, story.
+  f.deps.jira.issueTypes = async () => [{ id: '1', name: '长篇故事', hierarchyLevel: 1 }, { id: '2', name: 'Subtask', subtask: true, hierarchyLevel: -1 }, { id: '3', name: '任务', hierarchyLevel: 0 }, { id: '4', name: '故事', hierarchyLevel: 0 }];
+  await svc.loadSample(f.deps, 'P', 'DHF');
+  assert.deepEqual([...used], ['3']);
+  used.clear();
+  f.deps.jira.issueTypes = async () => [{ id: '5', name: 'Bug', hierarchyLevel: 0 }, { id: '6', name: 'Task', hierarchyLevel: 0 }];
+  await svc.loadSample(f.deps, 'P', 'DHF');
+  assert.deepEqual([...used], ['6']);
+  // Nothing usable: say so, and don't leave a page behind.
+  f.deps.jira.issueTypes = async () => [{ id: '1', name: 'Epic', hierarchyLevel: 1 }];
+  await assert.rejects(svc.loadSample(f.deps, 'P', 'DHF'), /no issue type/);
+  assert.equal(pages, 2);
 });
 
 test('a requirement stays suspect until every link to it is confirmed', async () => {

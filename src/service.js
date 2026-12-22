@@ -8,7 +8,7 @@
 import { toPlainText, PARSER_VERSION } from './engine/storage.js';
 import { extractRequirements, diffRequirements } from './engine/requirements.js';
 import { parseTraces, buildGraph, suspectLinks, impactOf, coverage, applyDiff, matrixCsv } from './engine/trace.js';
-import { SAMPLE_PAGE_TITLE, SAMPLE_PAGE_BODY, SAMPLE_ISSUES } from './sample.js';
+import { SAMPLE_PAGE_TITLE, SAMPLE_PAGE_BODY, SAMPLE_ISSUES, sampleIssueType } from './sample.js';
 
 const k = {
   config: (p) => `config:${p}`,
@@ -253,9 +253,12 @@ export async function confirmAnywhere(deps, issueKey, requirementId, accountId) 
 // Create the sample requirements page and Jira items, point the project at
 // the page and take the baseline. Returns what was created.
 export async function loadSample(deps, projectKey, spaceKey) {
+  // Before anything is created, so a project that can't take the issues is left alone.
+  const type = sampleIssueType(await deps.jira.issueTypes(projectKey));
+  if (!type) throw new Error(`Project ${projectKey} has no issue type the sample can use.`);
   const page = await createSamplePage(deps, spaceKey);
   const keys = [];
-  for (const issue of SAMPLE_ISSUES) keys.push(await deps.jira.createIssue(projectKey, issue));
+  for (const issue of SAMPLE_ISSUES) keys.push(await deps.jira.createIssue(projectKey, issue, type.id));
   await inBatches(keys.filter((_, i) => SAMPLE_ISSUES[i].done), (key) => deps.jira.markDone(key));
   const cfg = await getConfig(deps, projectKey);
   await saveConfig(deps, projectKey, { ...cfg, pageIds: [...cfg.pageIds, page.id] });

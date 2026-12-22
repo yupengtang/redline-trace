@@ -23,6 +23,13 @@ export const SAMPLE_PAGE_BODY = `<p>Software requirements specification and risk
 <tr><td>SRS-6</td><td>The pump shall resume infusion only after the user clears the occlusion alarm.</td></tr>
 </tbody></table>`;
 
+// Issue type names depend on the site's language and the project template, so
+// "Task" may not exist. Any ordinary type will do for the sample.
+export function sampleIssueType(types) {
+  const usable = (types || []).filter((t) => !t.subtask && (t.hierarchyLevel ?? 0) === 0);
+  return usable.find((t) => t.name === 'Task') || usable[0] || null;
+}
+
 // done: transition to a Done status after creation.
 export const SAMPLE_ISSUES = [
   { summary: 'Occlusion detection and stop path', description: 'Implements SRS-1 and SRS-6. Pressure sensor sampled at 1 kHz.', done: true },

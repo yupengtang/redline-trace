@@ -76,9 +76,12 @@ const deps = {
     },
   },
   jira: {
-    async createIssue(projectKey, issue) {
+    async issueTypes(projectKey) {
+      return (await json(await api.asApp().requestJira(route`/rest/api/3/project/${projectKey}`), `open project ${projectKey}`)).issueTypes || [];
+    },
+    async createIssue(projectKey, issue, typeId) {
       const description = { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: issue.description }] }] };
-      const res = await json(await api.asApp().requestJira(route`/rest/api/3/issue`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { project: { key: projectKey }, issuetype: { name: 'Task' }, summary: issue.summary, description, labels: issue.labels || [] } }) }), 'create issue');
+      const res = await json(await api.asApp().requestJira(route`/rest/api/3/issue`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { project: { key: projectKey }, issuetype: { id: typeId }, summary: issue.summary, description, labels: issue.labels || [] } }) }), 'create issue');
       return res.key;
     },
     async markDone(key) {
