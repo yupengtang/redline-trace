@@ -10,6 +10,7 @@ const api = forgeApi.default?.asApp ? forgeApi.default : forgeApi;
 const { route } = forgeApi;
 const Resolver = [resolverNs.default?.default, resolverNs.default, resolverNs].find((x) => typeof x === 'function');
 import * as svc from './service.js';
+import { adfText } from './engine/storage.js';
 
 const PROPERTY = 'redline-trace';
 
@@ -17,15 +18,6 @@ async function json(res, what) {
   if (!res.ok) throw new Error(`${what} failed: ${res.status} ${await res.text()}`);
   const text = await res.text();
   return text ? JSON.parse(text) : null;
-}
-
-// ADF -> plain text, enough for trace parsing.
-function adfText(node) {
-  if (!node) return '';
-  if (typeof node === 'string') return node;
-  if (node.type === 'text') return node.text || '';
-  const inner = (node.content || []).map(adfText).join(node.type === 'paragraph' ? '' : '\n');
-  return node.type === 'paragraph' ? `${inner}\n` : inner;
 }
 
 const deps = {
@@ -79,6 +71,11 @@ const deps = {
       } while (nextPageToken && out.length < 2000);
       return out;
     },
+    async getConfirmed(key) {
+      const res = await api.asApp().requestJira(route`/rest/api/3/issue/${key}/properties/${PROPERTY}`);
+      if (res.status === 404) return null; // not set yet
+      return (await json(res, `read property of ${key}`))?.value?.confirmed;
+    },
     async setConfirmed(key, confirmed) {
       await json(await api.asApp().requestJira(route`/rest/api/3/issue/${key}/properties/${PROPERTY}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirmed }) }), `set property on ${key}`);
     },
@@ -98,16 +95,13 @@ const deps = {
 const r = new Resolver();
 const projectOf = (req) => req.context?.extension?.project?.key || req.payload?.projectKey;
 
-r.define('status', async (req) => {
-  const p = projectOf(req);
-  await svc.sweep(deps, p);
-  return svc.status(deps, p);
-});
+r.define('status', async (req) => svc.sweepAndStatus(deps, projectOf(req)));
 r.define('saveConfig', async (req) => svc.saveConfig(deps, projectOf(req), req.payload.config));
 r.define('impact', async (req) => svc.impact(deps, projectOf(req), req.payload.requirementId));
-r.define('confirm', async (req) => svc.confirm(deps, projectOf(req), req.payload.issueKey, req.payload.requirementId, req.context?.accountId));
+r.define('getConfig', async (req) => svc.getConfig(deps, projectOf(req)));
+r.define('confirm', async (req) => svc.confirmAndStatus(deps, projectOf(req), req.payload.issueKey, req.payload.requirementId, req.context?.accountId, req.payload.revision));
 r.define('loadSample', async (req) => svc.loadSample(deps, projectOf(req), String(req.payload.spaceKey || '').trim()));
-r.define('matrix',async (req) => svc.matrix(deps, projectOf(req)));
+r.define('matrix', async (req) => svc.matrix(deps, projectOf(req)));
 export const resolver = r.getDefinitions();
 
 // ---- Scheduled sweep ----
@@ -123,23 +117,27 @@ export async function onSchedule() {
 const projectFromAction = (payload) =>
   (payload?.projectKey || payload?.context?.jira?.projectKey || '').toString().trim().toUpperCase();
 
-async function withProject(payload, fn) {
+async function withProject(payload, fn, { sweep = true } = {}) {
   const p = projectFromAction(payload);
   if (!p) return { error: 'Which Jira project? Pass projectKey, for example PUMP.' };
-  await svc.sweep(deps, p);
+  if (sweep) await svc.sweep(deps, p);
   return fn(p);
 }
 
 export const actGetTraceStatus = (payload) => withProject(payload, async (p) => {
-  const s = await svc.status(deps, p);
-  return { projectKey: p, stats: s.stats, gaps: s.gaps, dangling: s.dangling, recentChanges: s.log.slice(0, 10) };
-});
-export const actListSuspects = (payload) => withProject(payload, async (p) => (await svc.status(deps, p)).suspects);
+  const s = await svc.sweepAndStatus(deps, p);
+  return { projectKey: p, stats: s.stats, gaps: s.gaps, dangling: s.dangling, recentChanges: s.log.slice(0, 10), warnings: s.warnings };
+}, { sweep: false });
+export const actListSuspects = (payload) => withProject(payload, async (p) => {
+  const s = await svc.sweepAndStatus(deps, p);
+  if (!s.config.pageIds.length) s.warnings.push('No requirement pages are set up yet. Add them in the Settings tab of the Redline Trace project page.');
+  return { suspects: s.suspects, warnings: s.warnings };
+}, { sweep: false });
 export const actImpact = (payload) => withProject(payload, (p) => svc.impact(deps, p, payload.requirementId));
 export const actExplainChange = (payload) => withProject(payload, (p) => svc.explainChange(deps, p, payload.requirementId));
 export const actMatrix = (payload) => withProject(payload, (p) => svc.matrix(deps, p));
 export async function actConfirm(payload, context) {
   const key = String(payload.issueKey || '').trim().toUpperCase();
-  const p = key.split('-')[0];
-  return svc.confirm(deps, p, key, payload.requirementId, context?.principal?.accountId || payload?.context?.accountId);
+  if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key) || !payload.requirementId) return { ok: false, reason: 'Pass issueKey and requirementId, for example PUMP-12 and SRS-1.' };
+  return svc.confirmAnywhere(deps, key, payload.requirementId, context?.principal?.accountId || payload?.context?.accountId);
 }

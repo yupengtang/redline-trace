@@ -1,36 +1,33 @@
 # Redline Trace
 
-Suspect-link traceability for regulated software teams, built on Atlassian Forge for Jira and Confluence, with a Rovo agent and an MCP server.
+A Forge app for Jira and Confluence. When a requirement changes on a Confluence page, it flags the Jira issues that implemented or tested the old text.
 
-Medical-device software teams (IEC 62304, ISO 14971) keep requirements, hazards and risk controls in Confluence and the work that implements and verifies them in Jira. When a requirement changes, every test that verified the old text is no longer evidence. Most teams find that out at audit time. Redline Trace flags it within minutes of the save.
+It is aimed at medical device software teams (IEC 62304, ISO 14971), who have to show that every requirement was built and tested. Any team that gives its requirements IDs like `SRS-12` can use it.
 
-## What it does
+## How it works
 
-- Reads requirement lines (`SRS-12: The pump shall ...`, `HAZ-3: ...`, `RC-4: ...`) from the Confluence pages you choose, in paragraphs, lists or tables.
-- On every page update, diffs the page at the requirement level and classifies each change. Editorial edits (case, punctuation, spacing) are ignored. A parameter change (`200 ms` to `100 ms`), an obligation change (`should` to `shall`) or a wording change bumps the requirement's revision.
-- Marks every Jira item that implements or verifies a changed requirement as suspect, and comments on it with the before text, the after text and the reason.
-- Clears a suspect link only when someone confirms it was re-reviewed or re-verified against the new revision, with an audit comment.
-- Answers "if HAZ-1 changes, what must we re-check?" with the chain hazard, risk control, requirement, implementation, verification.
-- Shows coverage (implemented, verified, passed, not suspect), gaps, dangling references and the trace matrix, and exports it as CSV.
+Requirements are lines, list items or table rows that start with an ID:
 
-Jira items trace to requirements by writing `implements SRS-12`, `verifies SRS-12` or `mitigates HAZ-3` in the summary or description, or with labels such as `verifies:SRS-12`. A Test issue whose summary starts with a requirement ID verifies it.
+```
+SRS-12: The pump shall stop infusion within 200 ms when an occlusion is detected.
+HAZ-3: An incorrect dose is delivered because the programmed rate is misread.
+```
 
-## Surfaces
+Jira issues point at them with `implements SRS-12`, `verifies SRS-12` or `mitigates HAZ-3` in the summary or description, or with a label like `verifies:SRS-12`. An issue of type Test that has no such link but mentions a requirement ID in its summary counts as verifying it.
 
-- Jira project page: suspect links with word-level diffs and one-click re-verification, trace matrix, impact explorer, gaps, settings.
-- Confluence byline item: shows whether a page is a tracked requirement source.
-- Rovo agent "Redline" with six actions (status, suspects, impact, change explanation, matrix export, confirm).
-- `rovo:mcp` server exposing the five read actions as MCP tools.
+The app checks the configured pages every five minutes and each time the project page is opened. Changes to case, punctuation, spacing or hyphens between words are ignored. A different number or unit, a different obligation word (`should` to `shall`) or new wording gives the requirement a new revision. Issues linked to it become suspect and get a comment with the text before and after. They stay suspect until someone confirms they were checked again, which is also recorded as a comment. If a requirement is deleted and comes back later, it keeps its revision.
 
-## Layout
+The project page has tabs for suspect links, the trace matrix (also as CSV text), impact, gaps and settings. The Rovo agent, Redline, can answer the same questions and confirm a re-verification. Everything except the confirm action is also an MCP tool through `rovo:mcp`.
 
-- `src/engine/` pure logic: requirement extraction, change classification, word diff, trace graph, suspect links, impact, coverage, CSV.
-- `src/service.js` product logic over injected stores and API clients.
-- `src/index.js` Forge adapters (resolver, trigger, actions).
-- `src/frontend/` UI Kit screens.
-- `test/` Node tests, including an end-to-end run against fakes.
+## Code
 
-## Develop
+- `src/engine/`: reading pages, change classification, the trace graph. No Forge imports.
+- `src/service.js`: what the app does, with storage and API clients passed in.
+- `src/index.js`: Forge resolvers, the scheduled sweep and the Rovo actions.
+- `src/frontend/`: UI Kit screens.
+- `test/`: run with Node, no site needed.
+
+## Development
 
 ```
 npm install
@@ -39,6 +36,8 @@ forge register
 forge deploy
 forge install
 ```
+
+`forge install` has to be run once for Jira and once for Confluence.
 
 ## License
 

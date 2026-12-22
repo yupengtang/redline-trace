@@ -87,7 +87,7 @@ modules:
       function: actExplainChange
       actionVerb: GET
       description: |
-        The last substantive change to a requirement: before and after text, word diff, classification (parameter, obligation, wording), page version and author.
+        The last substantive change to a requirement: before and after text, word diff, classification (parameter, obligation, wording) and page version.
       inputs:
         requirementId:
           title: Requirement ID
