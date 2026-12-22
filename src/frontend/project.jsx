@@ -105,12 +105,19 @@ function Impact() {
 
 function Settings({ config, onSaved }) {
   const { handleSubmit, register } = useForm({ defaultValues: { pages: config.pageIds.join(', '), jql: config.jql } });
+  const [error, setError] = useState(null);
   const save = async (v) => {
-    await invoke('saveConfig', { config: { pageIds: v.pages.split(/[\s,]+/), jql: v.jql } });
-    onSaved();
+    try {
+      const res = await invoke('saveConfig', { config: { pageIds: v.pages.split(/[\s,]+/), jql: v.jql } });
+      setError(res.ok ? null : res.reason);
+      if (res.ok) onSaved();
+    } catch (e) {
+      setError(String(e.message || e));
+    }
   };
   return (
     <Form onSubmit={handleSubmit(save)}>
+      {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
       <FormSection>
         <Label labelFor="pages">Confluence requirement pages (IDs or links, separated by commas)</Label>
         <Textfield id="pages" {...register('pages')} />
@@ -129,8 +136,8 @@ function SampleLoader({ onLoaded }) {
     setState({ busy: true });
     try {
       const res = await invoke('loadSample', { spaceKey: space });
-      setState({ done: res });
-      onLoaded();
+      setState(res.ok ? { done: res } : { error: res.reason });
+      if (res.ok) onLoaded();
     } catch (e) {
       setState({ error: String(e.message || e) });
     }

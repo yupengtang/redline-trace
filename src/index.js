@@ -10,6 +10,7 @@ const api = forgeApi.default?.asApp ? forgeApi.default : forgeApi;
 const { route } = forgeApi;
 const Resolver = [resolverNs.default?.default, resolverNs.default, resolverNs].find((x) => typeof x === 'function');
 import * as svc from './service.js';
+import { makeActions, makePageActions } from './actions.js';
 import { adfText } from './engine/storage.js';
 
 const PROPERTY = 'redline-trace';
@@ -20,7 +21,43 @@ async function json(res, what) {
   return text ? JSON.parse(text) : null;
 }
 
+// "Not found" and "forbidden" both mean no. Anything else that goes wrong is an error.
+async function allowed(request, what) {
+  const res = await request;
+  if (res.status === 403 || res.status === 404) return false;
+  await json(res, what);
+  return true;
+}
+async function holds(res, permission) {
+  if (res.status === 403 || res.status === 404) return false;
+  return (await json(res, 'check permissions')).permissions?.[permission]?.havePermission === true;
+}
+
 const deps = {
+  // Asked as the person making the request, never as the app.
+  access: {
+    seeProject: (key) => allowed(api.asUser().requestJira(route`/rest/api/3/project/${key}`), `open project ${key}`),
+    seePage: (id) => allowed(api.asUser().requestConfluence(route`/wiki/api/v2/pages/${id}`), `open page ${id}`),
+    async administer(key) {
+      const res = await api.asUser().requestJira(route`/rest/api/3/mypermissions?projectKey=${key}&permissions=ADMINISTER_PROJECTS`);
+      return holds(res, 'ADMINISTER_PROJECTS');
+    },
+    async editIssue(key) {
+      const res = await api.asUser().requestJira(route`/rest/api/3/mypermissions?issueKey=${key}&permissions=EDIT_ISSUES`);
+      return holds(res, 'EDIT_ISSUES');
+    },
+    async issueKeys(jql) {
+      const keys = [];
+      let nextPageToken;
+      do {
+        const body = { jql, maxResults: 100, fields: ['summary'], nextPageToken };
+        const page = await json(await api.asUser().requestJira(route`/rest/api/3/search/jql`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), 'search issues');
+        keys.push(...(page.issues || []).map((i) => i.key));
+        nextPageToken = page.nextPageToken;
+      } while (nextPageToken && keys.length < 2000);
+      return keys;
+    },
+  },
   store: {
     get: (key) => kvs.get(key),
     set: (key, value) => kvs.set(key, value),
@@ -93,14 +130,20 @@ const deps = {
 
 // ---- UI resolver ----
 const r = new Resolver();
-const projectOf = (req) => req.context?.extension?.project?.key || req.payload?.projectKey;
+const page = makePageActions(deps);
+// Forge fills in the context, so this is the project whose page is open.
+const projectOf = (req) => {
+  const key = req.context?.extension?.project?.key;
+  if (!key) throw new Error('Open Redline Trace from a Jira project.');
+  return key;
+};
 
 r.define('status', async (req) => svc.sweepAndStatus(deps, projectOf(req)));
-r.define('saveConfig', async (req) => svc.saveConfig(deps, projectOf(req), req.payload.config));
+r.define('saveConfig', async (req) => page.saveConfig(projectOf(req), req.payload.config));
 r.define('impact', async (req) => svc.impact(deps, projectOf(req), req.payload.requirementId));
 r.define('getConfig', async (req) => svc.getConfig(deps, projectOf(req)));
-r.define('confirm', async (req) => svc.confirmAndStatus(deps, projectOf(req), req.payload.issueKey, req.payload.requirementId, req.context?.accountId, req.payload.revision));
-r.define('loadSample', async (req) => svc.loadSample(deps, projectOf(req), String(req.payload.spaceKey || '').trim()));
+r.define('confirm', async (req) => page.confirm(projectOf(req), req.payload, req.context?.accountId));
+r.define('loadSample', async (req) => page.loadSample(projectOf(req), String(req.payload.spaceKey || '').trim()));
 r.define('matrix', async (req) => svc.matrix(deps, projectOf(req)));
 export const resolver = r.getDefinitions();
 
@@ -111,33 +154,11 @@ export async function onSchedule() {
   return results;
 }
 
-// ---- Rovo actions / MCP tools ----
-// Inputs come from the LLM, so the project falls back to the context and the
-// write action re-checks scope inside svc.confirm.
-const projectFromAction = (payload) =>
-  (payload?.projectKey || payload?.context?.jira?.projectKey || '').toString().trim().toUpperCase();
-
-async function withProject(payload, fn, { sweep = true } = {}) {
-  const p = projectFromAction(payload);
-  if (!p) return { error: 'Which Jira project? Pass projectKey, for example PUMP.' };
-  if (sweep) await svc.sweep(deps, p);
-  return fn(p);
-}
-
-export const actGetTraceStatus = (payload) => withProject(payload, async (p) => {
-  const s = await svc.sweepAndStatus(deps, p);
-  return { projectKey: p, stats: s.stats, gaps: s.gaps, dangling: s.dangling, recentChanges: s.log.slice(0, 10), warnings: s.warnings };
-}, { sweep: false });
-export const actListSuspects = (payload) => withProject(payload, async (p) => {
-  const s = await svc.sweepAndStatus(deps, p);
-  if (!s.config.pageIds.length) s.warnings.push('No requirement pages are set up yet. Add them in the Settings tab of the Redline Trace project page.');
-  return { suspects: s.suspects, warnings: s.warnings };
-}, { sweep: false });
-export const actImpact = (payload) => withProject(payload, (p) => svc.impact(deps, p, payload.requirementId));
-export const actExplainChange = (payload) => withProject(payload, (p) => svc.explainChange(deps, p, payload.requirementId));
-export const actMatrix = (payload) => withProject(payload, (p) => svc.matrix(deps, p));
-export async function actConfirm(payload, context) {
-  const key = String(payload.issueKey || '').trim().toUpperCase();
-  if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key) || !payload.requirementId) return { ok: false, reason: 'Pass issueKey and requirementId, for example PUMP-12 and SRS-1.' };
-  return svc.confirmAnywhere(deps, key, payload.requirementId, context?.principal?.accountId || payload?.context?.accountId);
-}
+// ---- Rovo actions and MCP tools ----
+const actions = makeActions(deps);
+export const actGetTraceStatus = actions.getTraceStatus;
+export const actListSuspects = actions.listSuspects;
+export const actImpact = actions.impact;
+export const actExplainChange = actions.explainChange;
+export const actMatrix = actions.matrix;
+export const actConfirm = actions.confirm;

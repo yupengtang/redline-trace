@@ -1,6 +1,6 @@
 # Redline Trace
 
-A Forge app for Jira and Confluence. When a requirement changes on a Confluence page, it flags the Jira issues that implemented or tested the old text.
+A Forge app for Jira and Confluence. When a requirement changes on a Confluence page, it flags the Jira issues linked to that requirement, so someone can check whether the work and the tests still match it.
 
 It is aimed at medical device software teams (IEC 62304, ISO 14971), who have to show that every requirement was built and tested. Any team that gives its requirements IDs like `SRS-12` can use it.
 
@@ -19,11 +19,14 @@ The app checks the configured pages every five minutes and each time the project
 
 The project page has tabs for suspect links, the trace matrix (also as CSV text), impact, gaps and settings. The Rovo agent, Redline, can answer the same questions and confirm a re-verification. Everything except the confirm action is also an MCP tool through `rovo:mcp`.
 
+The agent only answers about projects the person asking can open. Confirming needs edit permission on the issue, and only project admins can change the settings.
+
 ## Code
 
 - `src/engine/`: reading pages, change classification, the trace graph. No Forge imports.
 - `src/service.js`: what the app does, with storage and API clients passed in.
-- `src/index.js`: Forge resolvers, the scheduled sweep and the Rovo actions.
+- `src/actions.js`: what people can ask for, from the project page, the Rovo agent or an MCP client, with the permission check for each request.
+- `src/index.js`: Forge resolvers, the scheduled sweep and the Forge API calls the rest of the code uses.
 - `src/frontend/`: UI Kit screens.
 - `test/`: run with Node, no site needed.
 
@@ -37,7 +40,7 @@ forge deploy
 forge install
 ```
 
-`forge install` has to be run once for Jira and once for Confluence.
+Run `forge install` for Jira first and then again for Confluence. Both use the same installation, so they share one copy of the app's data.
 
 ## License
 

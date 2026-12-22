@@ -30,12 +30,16 @@ export async function getConfig(deps, projectKey) {
 // Accepts a page ID or the page's address.
 const pageIdOf = (s) => /\/pages\/(?:[a-z][\w-]*\/)*(\d+)|[?&]pageId=(\d+)/i.exec(s)?.slice(1).find(Boolean) ?? s;
 
-export async function saveConfig(deps, projectKey, cfg) {
-  const clean = {
-    pageIds: [...new Set((cfg.pageIds || []).map((s) => pageIdOf(String(s).trim())).filter((s) => /^\d+$/.test(s)))],
-    jql: (cfg.jql || '').trim() || `project = ${projectKey}`,
-    notify: cfg.notify !== false,
+export function cleanConfig(projectKey, cfg) {
+  return {
+    pageIds: [...new Set((cfg?.pageIds || []).map((s) => pageIdOf(String(s).trim())).filter((s) => /^\d+$/.test(s)))],
+    jql: String(cfg?.jql || '').trim() || `project = ${projectKey}`,
+    notify: cfg?.notify !== false,
   };
+}
+
+export async function saveConfig(deps, projectKey, cfg) {
+  const clean = cleanConfig(projectKey, cfg);
   await deps.store.set(k.config(projectKey), clean);
   const projects = new Set((await deps.store.get(k.projects)) || []);
   projects.add(projectKey);

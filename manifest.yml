@@ -13,16 +13,15 @@ modules:
   rovo:agent:
     - key: redline-agent
       name: Redline
-      description: Design-control assistant for regulated software teams. Tracks
-        requirement changes in Confluence, flags the Jira work and tests they
-        invalidate, and drafts change-impact and trace-matrix evidence for
-        audits.
+      description: Tells you which requirements changed in Confluence, which Jira
+        issues and tests need another look because of it, and what a change
+        would affect.
       prompt: resource:agent-prompt;prompt.txt
       conversationStarters:
-        - What changed in our requirements, and what must be re-verified?
-        - Which links are suspect right now?
-        - If SRS-1 changes, what is the impact?
-        - Give me the trace matrix and the coverage gaps.
+        - What changed in our requirements, and what do we need to test again?
+        - Which issues need another look right now?
+        - What would a change to SRS-1 affect?
+        - Show me the trace matrix and what is missing.
       actions:
         - get-trace-status
         - list-suspect-links
@@ -58,7 +57,7 @@ modules:
       function: actListSuspects
       actionVerb: GET
       description: |
-        Trace links whose requirement changed substantively after the link was last verified, with the exact change (before, after, reason) that made each one suspect.
+        Jira issues whose requirement changed after they were last checked, with the text before and after and the reason each one was flagged.
       inputs:
         projectKey:
           title: Project key
@@ -70,7 +69,7 @@ modules:
       function: actImpact
       actionVerb: GET
       description: |
-        Everything that must be reviewed if a requirement or hazard changes: derived risk controls and requirements (transitively), and the Jira items implementing or verifying them.
+        What to look at again if a requirement or hazard changes: the risk controls and requirements that depend on it, and the Jira issues that implement or verify them.
       inputs:
         requirementId:
           title: Requirement ID
@@ -87,7 +86,7 @@ modules:
       function: actExplainChange
       actionVerb: GET
       description: |
-        The last substantive change to a requirement: before and after text, word diff, classification (parameter, obligation, wording) and page version.
+        The last change to a requirement that counted: the text before and after, the changed words, the reason and the page version.
       inputs:
         requirementId:
           title: Requirement ID
@@ -104,7 +103,7 @@ modules:
       function: actMatrix
       actionVerb: GET
       description: |
-        The full requirements traceability matrix as CSV (requirement, risk controls, implementing items, verification items, suspect links, status).
+        The full trace matrix as CSV: each requirement with its risk controls, the issues that implement and verify it, suspect links and status.
       inputs:
         projectKey:
           title: Project key
@@ -116,7 +115,7 @@ modules:
       function: actConfirm
       actionVerb: UPDATE
       description: |
-        Record that a Jira item has been re-reviewed or re-verified against the current revision of a requirement, clearing the suspect flag and leaving an audit comment on the issue.
+        Record that a person has checked a Jira issue against the current text of a requirement. Clears the suspect flag and adds a comment to the issue.
       inputs:
         issueKey:
           title: Issue key
@@ -151,6 +150,11 @@ resources:
   - key: agent-prompt
     path: prompts
 app:
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
   runtime:
     name: nodejs22.x
   id: ari:cloud:ecosystem::app/c7fc6c40-b28b-4f10-9721-6b45dae830d1
